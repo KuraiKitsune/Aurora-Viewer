@@ -375,8 +375,18 @@ pub(crate) fn water_shader_source(files: &[&str], baked: &'static str) -> std::b
     source.into()
 }
 
-pub(crate) fn common_shader_source() -> std::borrow::Cow<'static, str> {
+/// common.wgsl and water_spectrum.wgsl as they are, the tests of the
+/// optional shader paths in (shader_paths.rs): the scene's pipelines take
+/// it through `ShaderPaths::apply` (`renderer::common_shader_for`).
+pub(crate) fn common_shader_text() -> std::borrow::Cow<'static, str> {
     water_shader_source(&["common.wgsl", "water_spectrum.wgsl"], COMMON_SHADER)
+}
+
+/// The common shader of the modules that compile every optional path
+/// (fog, the stochastic transparency's): without their tests, as before
+/// the paths (`ShaderPaths::apply`).
+pub(crate) fn common_shader_source() -> std::borrow::Cow<'static, str> {
+    shader_paths::ShaderPaths::ALL.apply(&common_shader_text()).into()
 }
 
 /// object.wgsl as the device takes it: without the attributes of the early

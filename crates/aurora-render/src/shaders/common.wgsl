@@ -2256,7 +2256,10 @@ const SOFT_PATH: bool = true;
 // the same with or without it; without it, Apple's compiler no longer
 // sizes the registers of every object shader for code the frame never runs
 // (spills of 1 to 1.5 KB a thread on an M6). The lines are matched as they
-// stand.
+// stand, and so are the tests: `!X_PATH || `, `X_PATH && ` and one-line
+// `if (!X_PATH) { … }`. A path that is on leaves its tests out of the
+// source (`ShaderPaths::apply`): naga writes `!true || a` as branches of
+// its own, which Apple's M5 compiler crashed on (fs_reflect, #5549).
 const SHADOW_PATH: bool = true;   // sun shadow maps, contact mask
 const SCREEN_PATH: bool = true;   // SSAO / GTAO, contact shadows, screen GI
 const TRACED_PATH: bool = true;   // ray-traced shadows, lights and GI
@@ -2324,9 +2327,7 @@ fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, vertex_depth: f32, frag: vec2<
         // (as below: a classic sky lifts it in `classic_shadowed`)
         return select(traced, shadow_lift(traced), frame.sky_ll.x < 0.5);
     }
-    if (!SHADOW_PATH) {
-        return 1.0;
-    }
+    if (!SHADOW_PATH) { return 1.0; }
     var s = soft_shadow(world_pos, frag);
     if (s < 0.0) {
         s = shadow_factor(world_pos, n, vertex_depth);

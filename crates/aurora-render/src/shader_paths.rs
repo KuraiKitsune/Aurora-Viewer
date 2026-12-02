@@ -12,6 +12,11 @@
 //! drawn, as a soft shadow waits for its pipelines: each path is ANDed into
 //! the runtime test of its feature, so a frame draws the same with or
 //! without a path it does not use.
+//!
+//! A path that is on leaves its tests out of the source
+//! ([`ShaderPaths::apply`]): with every path, the shaders are the code from
+//! before the paths. A set without some paths that fails to compile is
+//! dropped, and every path is kept from then on ([`PathUse::keep_all`]).
 
 use std::time::{Duration, Instant};
 
@@ -61,20 +66,47 @@ impl ShaderPaths {
         if on { self | path } else { self }
     }
 
-    /// The common shader with the paths outside `self` compiled out. A
-    /// constant line not found leaves its path compiled in (the tests fail
-    /// on it).
-    pub(crate) fn apply<'a>(self, common: std::borrow::Cow<'a, str>) -> std::borrow::Cow<'a, str> {
-        if self == Self::ALL {
-            return common;
+    /// `src` (the common shader, object.wgsl, or a module made of them) as
+    /// the pipelines with the paths of `self` take it: a path outside
+    /// `self` has its constant set to `false` (a constant line not found
+    /// leaves its path compiled in; the tests fail on it), and a path in
+    /// `self` leaves its tests out of the source (`!X_PATH || `,
+    /// `X_PATH && `, a one-line `if (!X_PATH) { … }`), so that a module
+    /// with every path is the code from before the paths. naga writes
+    /// `!true || a` as branches of their own (an `if (true)` and a local),
+    /// and Apple's compiler on an M5 (macOS 27.2) crashed on the
+    /// reflection's fragment shaders written that way, which it took
+    /// without them (`XPC_ERROR_CONNECTION_INTERRUPTED`: every frame with a
+    /// water reflection refused, black). The constants stay, unused, for a
+    /// source given with its tests in (object.wgsl apart).
+    pub(crate) fn apply(self, src: &str) -> String {
+        let on: Vec<&str> = Self::PATHS
+            .iter()
+            .filter(|(path, ..)| self.contains(*path))
+            .map(|(_, name, _)| *name)
+            .collect();
+        let early_outs: Vec<String> = on.iter().map(|name| format!("if (!{name}) {{")).collect();
+        let mut s = String::with_capacity(src.len());
+        for line in src.split_inclusive('\n') {
+            let t = line.trim();
+            if !(t.ends_with('}') && early_outs.iter().any(|e| t.starts_with(e.as_str()))) {
+                s.push_str(line);
+            }
         }
-        let mut s = common.into_owned();
         for (path, name, _) in Self::PATHS {
-            if !self.contains(path) {
+            if self.contains(path) {
+                // (after `(` or a space only: a name is never the end of
+                // another's)
+                for lead in ["(", " "] {
+                    s = s
+                        .replace(&format!("{lead}!{name} || "), lead)
+                        .replace(&format!("{lead}{name} && "), lead);
+                }
+            } else {
                 s = s.replace(&format!("const {name}: bool = true;"), &format!("const {name}: bool = false;"));
             }
         }
-        s.into()
+        s
     }
 
     /// The paths' names for the log: "all", "none" or a list.
@@ -162,6 +194,13 @@ impl PathUse {
         }
     }
 
+    /// Every path from now on, whatever the frames use: a set without
+    /// some of them failed to compile (renderer.rs `apply_settings`), and
+    /// another one would most likely fail too.
+    pub(crate) fn keep_all(&mut self) {
+        self.hold = Duration::MAX;
+    }
+
     /// The paths the pipelines should have `now`: those used within the
     /// hold.
     pub(crate) fn wanted(&self, now: Instant) -> ShaderPaths {
@@ -177,9 +216,31 @@ impl PathUse {
 mod tests {
     use super::*;
 
+    /// The common shader and object.wgsl as they are in the repository,
+    /// their tests in.
+    fn sources() -> [String; 2] {
+        [
+            crate::common_shader_text().into_owned(),
+            crate::object_shader_source(wgpu::Features::empty()),
+        ]
+    }
+
+    /// The names of the paths a source still tests (its constant lines
+    /// aside).
+    fn tested(src: &str) -> Vec<&'static str> {
+        ShaderPaths::PATHS
+            .iter()
+            .map(|(_, name, _)| *name)
+            .filter(|name| {
+                src.lines()
+                    .any(|l| l.contains(name) && !l.trim_start().starts_with(&format!("const {name}:")))
+            })
+            .collect()
+    }
+
     #[test]
     fn every_path_has_its_line_in_common_wgsl() {
-        let common = crate::common_shader_source();
+        let common = crate::common_shader_text();
         for (_, name, _) in ShaderPaths::PATHS {
             let line = format!("const {name}: bool = true;");
             assert_eq!(common.matches(&line).count(), 1, "common.wgsl must hold `{line}` once");
@@ -187,19 +248,47 @@ mod tests {
     }
 
     #[test]
+    fn every_path_is_tested_in_a_form_apply_takes_out() {
+        let [common, object] = sources();
+        let both = format!("{common}\n{object}");
+        assert_eq!(tested(&both).len(), ShaderPaths::PATHS.len(), "a path no shader tests");
+        // with every path, nothing names one but its constant: the code
+        // naga writes is the code from before the paths
+        for src in [&common, &object] {
+            assert_eq!(tested(&ShaderPaths::ALL.apply(src)), Vec::<&str>::new());
+        }
+    }
+
+    #[test]
     fn apply_compiles_out_the_missing_paths_only() {
-        let common = crate::common_shader_source();
-        assert_eq!(ShaderPaths::ALL.apply(common.clone()), common);
+        let [common, object] = sources();
         let lean = ShaderPaths::SHADOW | ShaderPaths::PROBE;
-        let s = lean.apply(common.clone());
+        let s = lean.apply(&common);
         assert!(s.contains("const SHADOW_PATH: bool = true;"));
         assert!(s.contains("const PROBE_PATH: bool = true;"));
         assert!(s.contains("const SCREEN_PATH: bool = false;"));
         assert!(s.contains("const DEBUG_PATH: bool = false;"));
-        let none = ShaderPaths::NONE.apply(common);
+        assert!(!s.contains("if (!SHADOW_PATH)") && !s.contains("PROBE_PATH &&"));
+        assert!(s.contains("!SCREEN_PATH || ") && s.contains("if (!WEATHER_PATH)"));
+        assert!(lean.apply(&object).contains("SCREEN_PATH && "));
+        let none = ShaderPaths::NONE.apply(&common);
         for (_, name, _) in ShaderPaths::PATHS {
             assert!(none.contains(&format!("const {name}: bool = false;")));
         }
+        assert_eq!(ShaderPaths::NONE.apply(&object), object);
+    }
+
+    #[test]
+    fn apply_takes_each_form_out_as_written() {
+        let src = "fn f() -> f32 {\n    if (!SHADOW_PATH) { return 1.0; }\n    if (TRACED_PATH && SHADOW_PATH && a) { return 2.0; }\n    if (!TRACED_PATH || !SCREEN_PATH || (b)) { return 3.0; }\n    return select(0.0, 1.0, PROBE_PATH && c);\n}\n";
+        let all = ShaderPaths::ALL.apply(src);
+        assert_eq!(
+            all,
+            "fn f() -> f32 {\n    if (a) { return 2.0; }\n    if ((b)) { return 3.0; }\n    return select(0.0, 1.0, c);\n}\n"
+        );
+        // only the paths that are on
+        let shadow = ShaderPaths::SHADOW.apply(src);
+        assert!(shadow.contains("if (TRACED_PATH && a)") && shadow.contains("!TRACED_PATH || !SCREEN_PATH || (b)"));
     }
 
     #[test]
@@ -222,6 +311,16 @@ mod tests {
         // needed again: at once
         used.note(ShaderPaths::MIRROR, t0 + Duration::from_secs(20));
         assert_eq!(used.wanted(t0 + Duration::from_secs(20)), ShaderPaths::MIRROR);
+    }
+
+    #[test]
+    fn a_failed_set_keeps_every_path_from_then_on() {
+        let t0 = Instant::now();
+        let mut used = PathUse::with_hold(t0, Duration::from_secs(10));
+        used.note(ShaderPaths::SHADOW, t0 + Duration::from_secs(20));
+        assert_eq!(used.wanted(t0 + Duration::from_secs(20)), ShaderPaths::SHADOW);
+        used.keep_all();
+        assert_eq!(used.wanted(t0 + Duration::from_secs(3600)), ShaderPaths::ALL);
     }
 
     #[test]
