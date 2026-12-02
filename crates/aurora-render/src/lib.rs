@@ -129,6 +129,7 @@ mod rt_light_changes;
 mod rt_shadows;
 pub mod second_view;
 mod selection;
+mod shader_paths;
 pub mod shadow_cull;
 mod shadow_merge;
 mod shutter;
@@ -1467,7 +1468,7 @@ fn probe(@builtin(global_invocation_id) id:vec3<u32>) {{
     /// false in common.wgsl) are valid too.
     #[test]
     fn scene_and_ssr_shaders_without_the_soft_path_are_valid() {
-        let common = crate::renderer::common_shader_for(false);
+        let common = crate::renderer::common_shader_for(false, crate::shader_paths::ShaderPaths::ALL);
         validate(&format!(
             "{}\n{}\n{}",
             common,
@@ -1475,6 +1476,23 @@ fn probe(@builtin(global_invocation_id) id:vec3<u32>) {{
             include_str!("shaders/env.wgsl")
         ));
         validate(&format!("{}\n{}", common, include_str!("shaders/ssr.wgsl")));
+    }
+
+    /// And without every optional path (shader_paths.rs), as a frame that
+    /// uses none of them draws.
+    #[test]
+    fn scene_and_ssr_shaders_without_the_optional_paths_are_valid() {
+        for soft in [false, true] {
+            let common = crate::renderer::common_shader_for(soft, crate::shader_paths::ShaderPaths::NONE);
+            assert!(common.contains("const SHADOW_PATH: bool = false;"));
+            validate(&format!(
+                "{}\n{}\n{}",
+                common,
+                include_str!("shaders/object.wgsl"),
+                include_str!("shaders/env.wgsl")
+            ));
+            validate(&format!("{}\n{}", common, include_str!("shaders/ssr.wgsl")));
+        }
     }
 
     #[test]
