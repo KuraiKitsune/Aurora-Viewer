@@ -115,14 +115,14 @@ type_complexity = "allow"
 # `wgpu-types` and one `naga`. Drop each commit with the release that
 # carries it, and this section once none is left.
 [patch.crates-io]
-naga = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-naga-types = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-core = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-core-deps-apple = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-core-deps-emscripten = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-core-deps-wasm = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-core-deps-windows-linux-android = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-hal = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-naga-bridge = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
-wgpu-types = { git = "https://github.com/Aurora-Viewer/wgpu", rev = "ffe640b8179acff9cb363aa4285afb454ac6b60e" }
+naga = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+naga-types = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-core = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-core-deps-apple = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-core-deps-emscripten = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-core-deps-wasm = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-core-deps-windows-linux-android = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-hal = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-naga-bridge = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
+wgpu-types = { git = "https://github.com/KuraiKitsune/wgpu", rev = "c1416862e2f19cc828078257c38d0197951262c6" }
