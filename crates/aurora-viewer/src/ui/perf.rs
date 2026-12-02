@@ -203,6 +203,8 @@ pub struct PerfData {
     /// `GpuTimer::marks`).
     gpu_total: Option<f32>,
     gpu_total_shown: Option<f32>,
+    /// The elements are timed pass by pass (`RenderStats::gpu_by_pass`).
+    pub gpu_by_pass: bool,
     cpu: [f32; CPU_PARTS],
     cpu_shown: [f32; CPU_PARTS],
     /// Time of the render thread on a frame (ms), smoothed, and the value
@@ -238,6 +240,7 @@ impl Default for PerfData {
             gpu_shown: None,
             gpu_total: None,
             gpu_total_shown: None,
+            gpu_by_pass: false,
             cpu: [0.0; CPU_PARTS],
             cpu_shown: [0.0; CPU_PARTS],
             render_thread: 0.0,
@@ -289,6 +292,7 @@ impl PerfData {
             }
             (now, _) => now,
         };
+        self.gpu_by_pass = render.gpu_by_pass;
         self.gpu_total = match (render.gpu_ms, self.gpu_total) {
             (Some(now), Some(avg)) => Some(avg + (now - avg) * k),
             (now, _) => now,
