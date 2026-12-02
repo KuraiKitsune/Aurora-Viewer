@@ -3813,10 +3813,14 @@ fn make_pipeline(device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wg
         ..Default::default()
     };
     // a pipeline the driver cannot compile is counted for the set it
-    // belongs to (`pipelines_failed`), in a scope of its own on whichever
+    // belongs to (`pipelines_failed`), in scopes of its own on whichever
     // thread makes it: it comes back invalid, and each pass that sets it
-    // voids the frame's whole command buffer
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    // voids the frame's whole command buffer. Metal's compiler failing
+    // (`new_render_pipeline_state`, the M5's XPC_ERROR_CONNECTION_INTERRUPTED)
+    // is an internal error to wgpu, not a validation one
+    let label = d.label;
+    let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
         label: Some(d.label),
         layout: Some(layout),
@@ -3866,10 +3870,15 @@ fn make_pipeline(device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wg
         multiview_mask: None,
         cache: None,
     });
-    if let Some(e) = pollster::block_on(scope.pop()) {
+    let internal = pollster::block_on(internal.pop());
+    let invalid = pollster::block_on(invalid.pop());
+    if internal.is_some() || invalid.is_some() {
         PIPELINES_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        // (as the device's handler writes the others, main_thread.rs)
-        log::error!("wgpu error: {}", crate::main_thread::error_text(&e));
+    }
+    for e in internal.iter().chain(&invalid) {
+        // (as the device's handler writes the others, main_thread.rs, with
+        // the pipeline first: a tester's grep keeps the first line only)
+        log::error!("wgpu error: pipeline '{label}' not made: {}", crate::main_thread::error_text(e));
     }
     pipeline
 }
