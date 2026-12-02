@@ -3319,7 +3319,7 @@ fn paths_used(u: &FrameU) -> ShaderPaths {
 /// when `soft`, else without, and with the optional `paths` only
 /// (shader_paths.rs): the branches are folded away at compile time.
 pub(crate) fn common_shader_for(soft: bool, paths: ShaderPaths) -> std::borrow::Cow<'static, str> {
-    let common = paths.apply(crate::common_shader_source());
+    let common: std::borrow::Cow<'static, str> = paths.apply(&crate::common_shader_text()).into();
     if soft {
         return common;
     }
@@ -3812,7 +3812,12 @@ fn make_pipeline(device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wg
         constants: d.constants,
         ..Default::default()
     };
-    device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
+    // a pipeline the driver cannot compile is counted for the set it
+    // belongs to (`pipelines_failed`), in a scope of its own on whichever
+    // thread makes it: it comes back invalid, and each pass that sets it
+    // voids the frame's whole command buffer
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipeline = device.create_render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
         label: Some(d.label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -3860,7 +3865,21 @@ fn make_pipeline(device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wg
         }),
         multiview_mask: None,
         cache: None,
-    })
+    });
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        PIPELINES_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // (as the device's handler writes the others, main_thread.rs)
+        log::error!("wgpu error: {}", crate::main_thread::error_text(&e));
+    }
+    pipeline
+}
+
+/// The render pipelines `make_pipeline` could not make since the start
+/// (each one said in the log).
+static PIPELINES_FAILED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn pipelines_failed() -> usize {
+    PIPELINES_FAILED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 fn premultiplied() -> wgpu::BlendState {
@@ -4220,7 +4239,8 @@ struct PipelineBuild {
     /// The optional paths compiled in (`paths_wanted`).
     paths: ShaderPaths,
     started: std::time::Instant,
-    done: std::sync::mpsc::Receiver<(Pipelines, ImpostorPipelines)>,
+    /// The pipelines, and whether one of them failed to compile.
+    done: std::sync::mpsc::Receiver<(Pipelines, ImpostorPipelines, bool)>,
 }
 
 /// What a worker thread made for ray tracing: the ray tracer, or the parts
@@ -4435,7 +4455,7 @@ impl Impostors {
         format!(
             "{}\n{}\n{}",
             common_shader_for(soft, paths),
-            crate::object_shader_source(features),
+            paths.apply(&crate::object_shader_source(features)),
             crate::water_shader_source(&["env.wgsl"], include_str!("shaders/env.wgsl"))
         )
     }
@@ -6162,7 +6182,7 @@ impl Backend {
         let src = format!(
             "{}\n{}\n{}",
             common_shader_for(soft, paths),
-            crate::oit_stochastic::without_st(&crate::object_shader_source(device.features())),
+            crate::oit_stochastic::without_st(&paths.apply(&crate::object_shader_source(device.features()))),
             crate::water_shader_source(&["env.wgsl"], include_str!("shaders/env.wgsl"))
         );
         let src = crate::blend_exact::scene_source(src, device.features());
@@ -8986,7 +9006,20 @@ impl Backend {
             build.done.try_recv()
         };
         match done {
-            Ok((scene, impostors)) => {
+            Ok((_, _, true)) if paths != ShaderPaths::ALL => {
+                // a set without some paths that the driver could not
+                // compile: dropped, the frames keep the set they have and
+                // the next one takes every path, as at the start (Apple's
+                // compiler crashed on shaders it took in another form,
+                // `ShaderPaths::apply`)
+                log::warn!(
+                    "pipelines with the shader paths {} failed to compile: dropped, every path kept from now on",
+                    paths.names()
+                );
+                self.path_use.keep_all();
+                self.pipeline_build = None;
+            }
+            Ok((scene, impostors, _)) => {
                 log::info!(
                     "pipelines for {samples} sample(s), shader paths {}, ready in {} ms",
                     paths.names(),
@@ -9105,6 +9138,7 @@ impl Backend {
         let spawned = std::thread::Builder::new().name("aurora-pipelines".into()).spawn(move || {
             let _cache = crate::pipeline_cache::enter(&cache);
             let [frame, records, tex, shadow, post, bloom, gbuf_layout, impostor] = &layouts;
+            let failed_before = pipelines_failed();
             let scene = Self::make_pipelines(
                 &device,
                 frame,
@@ -9133,7 +9167,7 @@ impl Backend {
                 paths,
             );
             // (refused when other settings came meanwhile: the set is dropped)
-            let _ = tx.send((scene, impostors));
+            let _ = tx.send((scene, impostors, pipelines_failed() != failed_before));
         });
         let worker = spawned
             .inspect_err(|e| {
