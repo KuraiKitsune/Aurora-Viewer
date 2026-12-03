@@ -106,8 +106,13 @@ jobs:
           github='"macos-15"'
           mac='["self-hosted", "aurora-mac"]'
           free=0
+          # a fork counts its Mac runners busy or not, so that its jobs queue
+          # for them: GitHub's arm64 Macs may never take a fork's job
+          # (capacity). GitHub's runner then only when the Mac is off
+          busy_ok=false
+          [ "$REPO" = Aurora-Viewer/Aurora-Viewer ] || busy_ok=true
           if [ -n "$GH_TOKEN" ]; then
-            free=$(gh api "repos/$REPO/actions/runners" --jq '[.runners[] | select(.status == "online" and (.busy | not) and any(.labels[]; .name == "aurora-mac"))] | length') || free=0
+            free=$(gh api "repos/$REPO/actions/runners" --jq "[.runners[] | select(.status == \"online\" and ($busy_ok or (.busy | not)) and any(.labels[]; .name == \"aurora-mac\"))] | length") || free=0
           fi
           rest=$github
           interface=$github
@@ -142,8 +147,10 @@ jobs:
     # GitHub's runner (3 cores) building the cache from nothing took 34 to
     # 44 minutes for the whole job with unoptimised dependencies; optimised
     # ones add several minutes of build (44 minutes of clippy and build
-    # alone at opt-level 3, measured once)
-    timeout-minutes: 75
+    # alone at opt-level 3, measured once). A fork's job may first wait on
+    # the shared Mac for a free place behind Aurora's jobs (its job hook):
+    # 4 hours there
+    timeout-minutes: ${{ github.repository == 'Aurora-Viewer/Aurora-Viewer' && 75 || 240 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -254,7 +261,8 @@ jobs:
     needs: [scope, mac-runner]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.scope.result == 'success' && needs.scope.outputs.needed == 'true' }}
     runs-on: ${{ needs.mac-runner.outputs.interface && fromJSON(needs.mac-runner.outputs.interface) || 'macos-15' }}
-    timeout-minutes: 60
+    # a fork's job may wait for a place on the shared Mac first (see above)
+    timeout-minutes: ${{ github.repository == 'Aurora-Viewer/Aurora-Viewer' && 60 || 240 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
