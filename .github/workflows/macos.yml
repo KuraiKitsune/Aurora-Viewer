@@ -113,7 +113,10 @@ jobs:
           interface=$github
           if [ "$free" -ge 1 ]; then rest=$mac; fi
           if [ "$free" -ge 2 ]; then interface=$mac; fi
-          if [ "$EVENT" = push ] && [ "$rest" = "$mac" ]; then
+          # Aurora's own repository only: a fork has no merge queue to write
+          # the cache for, and GitHub's macOS runners may never take its job
+          # (capacity), while its Mac runners are idle
+          if [ "$EVENT" = push ] && [ "$rest" = "$mac" ] && [ "$REPO" = Aurora-Viewer/Aurora-Viewer ]; then
             rustup toolchain install --profile minimal --no-self-update > /dev/null 2>&1 || true
             rustc=$(rustc -V | awk '{ print $2 "-" substr($3, 2) }')
             key="cargo-v1-macos-tests-macOS-ARM64-$rustc-${MANIFESTS:0:16}"
