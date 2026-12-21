@@ -656,6 +656,9 @@ frame on your own PC.
 
 ## What works today
 
+Every menu entry, toolbar button, right-click action, Preferences page and
+chat command is listed in [the feature list](docs/FEATURES.md).
+
 - **Rendering** — wgpu / Vulkan, bindless textures, multi-draw-indirect,
   PBR and legacy materials, shadows, GTAO ambient occlusion with specular
   occlusion, sun contact shadows, specular anti-aliasing, reflection probes,
