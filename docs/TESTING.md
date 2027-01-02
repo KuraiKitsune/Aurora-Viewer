@@ -21078,10 +21078,11 @@ What the inventory must show with these scenarios:
   third failure the frames do without what it was for, such as a photo's
   MSAA. The start's set is drawn with all the same, having no other, and
   replaced by the first whole one. To see it, a photo in best quality, whose
-  MSAA needs a second set: `AURORA_SHADER_PATHS=all`,
+  MSAA needs a second set: `AURORA_SHADER_PATHS=all`, `AURORA_AA=0` (with
+  MSAA 8x saved, the photo draws with the start's set),
   `AURORA_BLEND_ORDER=0` (the exact order of the transparent surfaces, the
-  default, is drawn without MSAA: no second set is made, and `2-2` and `2`
-  break nothing), `AURORA_DEMO_SNAPSHOT=save-quality:1280x800:png:<folder>`
+  default, is drawn without MSAA), or no second set is made, and `2-2` and
+  `2` break nothing; `AURORA_DEMO_SNAPSHOT=save-quality:1280x800:png:<folder>`
   and `AURORA_DEMO_SNAPSHOT_FRAME=900`. If the log's `photo quality: on` line
   says `MSAA 1x`, no set was broken. With `2-2` the photo waits for the
   second try and has its MSAA; with `2` it is taken without, after the third
@@ -21090,6 +21091,7 @@ What the inventory must show with these scenarios:
   drawn with: the window went black, and the photo never came.
   To see a set that differs from the one in use by its G-buffer's format
   alone, on a ray tracing card: `AURORA_SHADER_PATHS=all`, `AURORA_SSR=1`,
+  `AURORA_SHADOWS=3`, `AURORA_NORMAL_PRECISION=auto`,
   `AURORA_DEMO_RT_SWITCH=400:800` (`AURORA_RT_SHADOWS` unset) and `2-2`. The
   log says `failed to compile (1 of 3)`, then `ready` about 3 s later; with
   `2`, `(2 of 3)` and `(3 of 3)`, and no more after. A log that stops at
