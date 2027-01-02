@@ -21088,6 +21088,12 @@ What the inventory must show with these scenarios:
   failure, instead of never; with `1-1` a whole set takes the start's place
   about 3 s later. Before, a broken set with every path was said `ready` and
   drawn with: the window went black, and the photo never came.
+  To see a set that differs from the one in use by its G-buffer's format
+  alone, on a ray tracing card: `AURORA_SHADER_PATHS=all`, `AURORA_SSR=1`,
+  `AURORA_DEMO_RT_SWITCH=400:800` (`AURORA_RT_SHADOWS` unset) and `2-2`. The
+  log says `failed to compile (1 of 3)`, then `ready` about 3 s later; with
+  `2`, `(2 of 3)` and `(3 of 3)`, and no more after. A log that stops at
+  `(1 of 3)` is a set forgotten.
 - **`AURORA_PIPELINE_FOLD_WATER=off|alt`**: the water's surface has folded
   sets of its own, made like the scene's (`AURORA_PIPELINE_FOLD`) while a
   frame draws water: the frame's switches, and two of the water's, the eye

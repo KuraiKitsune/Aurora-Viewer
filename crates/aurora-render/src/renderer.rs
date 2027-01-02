@@ -7415,6 +7415,15 @@ impl PipelineBuild {
     }
 }
 
+/// Whether the frames still want a set of pipelines: another than the one
+/// they draw with, or that one made whole (`incomplete`). Asked of the sets,
+/// not of the settings, which do not tell it: those of a set that failed are
+/// drawn with all the same but for a few (`settings_meanwhile`), so a set for
+/// another G-buffer alone would be forgotten after its first failure.
+fn set_due(wanted: SetKey, current: SetKey, incomplete: bool) -> bool {
+    wanted != current || incomplete
+}
+
 /// The sets with every shader path that came with a pipeline missing. There
 /// is none to take in their place (`PathUse::keep_all` is for the others),
 /// and each pass that sets a missing pipeline voids its whole frame: the
@@ -14384,17 +14393,13 @@ impl Backend {
     /// what the frame does without its set of pipelines, where that one came
     /// with a pipeline missing.
     fn apply_settings(&mut self, s: RenderSettings) -> Option<SetMissing> {
-        let samples = scene_samples(&self.msaa_supported, s.aa);
-        let paths = self.paths_wanted(&s);
-        let albedo = self.rr_here(&s);
-        let gbuf = gbuf_wanted(&self.device, self.external, &self.gbuf_wide, &s, samples);
+        let set = self.set_wanted(&s);
+        let (samples, gbuf, albedo, paths) = set;
         // (the frames' paths alone change: the same targets draw with the
         // new set, which is swapped in as it is)
         let paths_alone = (samples, gbuf, albedo) == (self.msaa_samples, self.gbuf_pipelines, self.rr_compiled)
             && paths & ShaderPaths::SETTINGS == self.shader_paths & ShaderPaths::SETTINGS;
-        let set: SetKey = (samples, gbuf, albedo, paths);
-        let current: SetKey = (self.msaa_samples, self.gbuf_pipelines, self.rr_compiled, self.shader_paths);
-        if set == current && !self.set_incomplete {
+        if !set_due(set, self.set_current(), self.set_incomplete) {
             // (a set still compiling for other samples is no longer wanted)
             self.pipeline_build = None;
             self.apply_settings_with(s, None);
@@ -14533,6 +14538,18 @@ impl Backend {
         if now != self.settings || (paths_alone && !self.settings_applied) {
             self.apply_settings_with(now, None);
         }
+    }
+
+    /// The set of the scene's pipelines the settings `s` want.
+    fn set_wanted(&self, s: &RenderSettings) -> SetKey {
+        let samples = scene_samples(&self.msaa_supported, s.aa);
+        let gbuf = gbuf_wanted(&self.device, self.external, &self.gbuf_wide, s, samples);
+        (samples, gbuf, self.rr_here(s), self.paths_wanted(s))
+    }
+
+    /// The set the frames draw with.
+    fn set_current(&self) -> SetKey {
+        (self.msaa_samples, self.gbuf_pipelines, self.rr_compiled, self.shader_paths)
     }
 
     /// The optional shader paths the scene's pipelines should have
@@ -14694,8 +14711,7 @@ impl Backend {
             }
         };
         let ms = build.started.elapsed().as_millis() as u64;
-        let current = (self.msaa_samples, self.gbuf_pipelines, self.rr_compiled, self.shader_paths);
-        let scene = (build.samples, build.gbuf, build.albedo, build.paths) == current && self.pipeline_build.is_none();
+        let scene = (build.samples, build.gbuf, build.albedo, build.paths) == self.set_current() && self.pipeline_build.is_none();
         if scene {
             self.pipelines = made.scene;
             self.impostors.set_pipelines(made.impostors);
@@ -14768,7 +14784,7 @@ impl Backend {
             self.dummies.rain_ring_layout.clone(),
         ];
         let format = self.config.format;
-        let (samples, gbuf, albedo, paths) = (self.msaa_samples, self.gbuf_pipelines, self.rr_compiled, self.shader_paths);
+        let (samples, gbuf, albedo, paths) = self.set_current();
         // (this renderer's own, `start_pipeline_build`)
         let cache = crate::pipeline_cache::capture(&device);
         let water = self.water_effects.bindings();
@@ -18274,14 +18290,12 @@ impl Backend {
         // `paths_wanted`)
         // (a test remake is due though no setting changed)
         // (a set that came with a pipeline missing is asked for at each
-        // frame, drawn with or not)
+        // frame, drawn with or not, `set_due`)
         let mut missing = None;
         if settings != self.settings
             || crate::gpu_alloc::remake_due()
             || self.pipeline_build.is_some()
-            || self.set_incomplete
-            || self.rr_compiled != self.rr_here(&settings)
-            || self.paths_wanted(&settings) != self.shader_paths
+            || set_due(self.set_wanted(&settings), self.set_current(), self.set_incomplete)
         {
             missing = self.apply_frame_settings(settings);
         }
@@ -28570,6 +28584,31 @@ mod tests {
         failed.made(others[0]);
         assert_eq!(failed.missing(others[0], t0), None);
         assert_eq!(failed.missing(set, t0), Some(SetMissing::Never));
+    }
+
+    /// The frames take the G-buffer's settings before its pipelines: only the
+    /// set tells that one which failed is still wanted.
+    #[test]
+    fn a_failed_set_for_another_g_buffer_alone_is_still_wanted() {
+        let current = RenderSettings {
+            ssr: true,
+            normal_precision: crate::NormalPrecision::Standard,
+            ..Default::default()
+        };
+        let asked = RenderSettings {
+            normal_precision: crate::NormalPrecision::High,
+            ..current
+        };
+        let set = |s: &RenderSettings| -> SetKey {
+            let gbuf = s.gbuffer().then(|| gbuf_format(s.normal_precision.high(s.ssr, false), true));
+            (1, gbuf, false, ShaderPaths::ALL)
+        };
+        let meanwhile = settings_meanwhile(&current, asked, false);
+        assert_eq!(meanwhile, asked, "no setting differs at the next frame");
+        assert!(set_due(set(&meanwhile), set(&current), false), "its set does");
+        // made: left alone, unless a pipeline is missing from it
+        assert!(!set_due(set(&asked), set(&asked), false));
+        assert!(set_due(set(&asked), set(&asked), true));
     }
 
     #[test]
